@@ -3,7 +3,7 @@
 Запуск из корня репозитория на сервере Cloudberry:
 
 ```bash
-psql -X -P pager=off -d idp -f hw06-cloudberry/scripts/analytics.sql
+psql -X -w -P pager=off -h team-05-nn -U team37 -d idp -f hw06-cloudberry/scripts/analytics.sql
 ```
 
 Скрипт читает `team37.team37_taxi`, считает поездки и выручку по поставщикам и выводит топ зон посадки через `LEFT JOIN` с `public.taxi_zones`.
@@ -12,10 +12,8 @@ psql -X -P pager=off -d idp -f hw06-cloudberry/scripts/analytics.sql
 
 Проверка 08.12.2026: **6 дат, 100 000 поездок, 300 438 042 цента**. Число поездок и выручка совпали с исходной таблицей. У поставщиков 1 и 2 было 22 872 и 77 128 поездок соответственно. Лидер по посадкам — JFK Airport (8 035 поездок).
 
-Параметры для командной QA:
+После создания витрины запросы можно повторить через отдельный SQL-файл.
 
 ```bash
-export ANALYTICS=hw06-cloudberry/scripts/analytics.sql
-export PICKUP=pickup_day REVENUE=amount_cents PICKUP_ZONE=pickup_zone_id
-export ZONE_KEY=location_id DAILY_REVENUE=revenue_cents
+psql -X -w -P pager=off -h team-05-nn -U team37 -d idp -v ON_ERROR_STOP=1 -f hw06-cloudberry/scripts/analytics_queries.sql
 ```
