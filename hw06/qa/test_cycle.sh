@@ -13,11 +13,10 @@ cat > bin/psql <<'MOCK'
 case "${*: -1}" in
   *current_user*) echo 'team37|idp';;
   *to_regclass*) [[ ! -e "${*: -1}.exists" ]] && echo t || echo f;;
-  *pg_exttable*) echo gpfdist://host:8081/team37/taxi_small.csv;;
+  *pg_foreign_table*) echo gpfdist://team-05-en:8081/team37/taxi_small.csv;;
   *team37_ext) echo 1;;
   *team37_taxi) echo "${N:-1}";;
   *check.sql) exit "${SQL_RC:-0}";;
-  ANALYZE*) :;;
   *) exit 99;;
 esac
 MOCK

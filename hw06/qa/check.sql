@@ -14,13 +14,27 @@ SELECT 1/0 AS invalid_segment_distribution;
 
 -- Cluster-wide Cloudberry toolkit sizes, including indexes, AO auxiliary relations and TOAST.
 SELECT coalesce(sum((sotaidtablesize+coalesce(sotaididxsize,0))),0) AS stored_bytes,
+       string_agg(sotaidtablename || '=' || (sotaidtablesize+coalesce(sotaididxsize,0)),
+                  ', ' ORDER BY sotaidtablename) AS table_bytes,
        count(*) FILTER (WHERE sotaidtablename IN ('team37_taxi','team37_daily') AND (sotaidtablesize+coalesce(sotaididxsize,0))>0)=2
        AND sum((sotaidtablesize+coalesce(sotaididxsize,0)))<=1000000000 AS fits
 FROM gp_toolkit.gp_size_of_table_and_indexes_disk WHERE sotaidschemaname='team37' \gset
 \echo team_schema_bytes :stored_bytes
+\echo table_bytes :table_bytes
 \if :fits
 \else
 SELECT 1/0 AS invalid_database_size;
+\endif
+
+SELECT count(*)=2 AND bool_and(last_analyze IS NOT NULL) AS analyzed,
+       string_agg(relname || '=' || coalesce(last_analyze::text, 'missing'),
+                  ', ' ORDER BY relname) AS last_analyze
+FROM pg_stat_user_tables
+WHERE schemaname='team37' AND relname IN ('team37_taxi','team37_daily') \gset
+\echo last_analyze :last_analyze
+\if :analyzed
+\else
+SELECT 1/0 AS missing_analyze;
 \endif
 
 WITH ref AS (
@@ -30,8 +44,8 @@ WITH ref AS (
  SELECT :"day" AS d, :"trips" AS n, :"daily_rev" AS r, :"avg_dist" AS a FROM team37.team37_daily
 ), bad AS (
  SELECT d FROM ref FULL JOIN actual USING(d)
- WHERE d IS NULL OR ref.n IS DISTINCT FROM actual.n OR ref.r IS NULL OR actual.r IS NULL
- OR abs(ref.r-actual.r)>0.005 OR ref.a IS NULL OR actual.a IS NULL OR abs(ref.a-actual.a)>0.005
+ WHERE d IS NULL OR ref.n IS DISTINCT FROM actual.n OR ref.r IS DISTINCT FROM actual.r
+ OR ref.a IS NULL OR actual.a IS NULL OR abs(ref.a-actual.a)>0.005
 )
 SELECT (SELECT count(*) FROM ref) AS days, (SELECT sum(n) FROM ref) AS trips_total,
  (SELECT sum(r) FROM ref) AS revenue_total,

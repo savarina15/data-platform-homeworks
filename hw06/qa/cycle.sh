@@ -2,6 +2,7 @@
 # Run on the Cloudberry host. All database calls are serial.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
+scripts=$here/../../hw06-cloudberry/scripts
 mode=${1:-}
 report=${2:-}
 case "$mode" in full|verify|loaded|clean) ;; *) echo 'Usage: cycle.sh {full|verify|loaded|clean} NEW_REPORT' >&2; exit 2;; esac
@@ -14,6 +15,11 @@ missing(){ echo "NOT TESTED: $*" >&2; exit 2; }
 source_csv=/srv/gpfdist/taxi_small.csv
 team_dir=/srv/gpfdist/team37
 file=$team_dir/${TEAM_CSV_NAME:-taxi_small.csv}
+PREPARE=${PREPARE:-$scripts/01_prepare.sh}
+EXTERNAL=${EXTERNAL:-$scripts/02_external.sql}
+LOAD=${LOAD:-$scripts/load_taxi.sql}
+ANALYTICS=${ANALYTICS:-$scripts/analytics.sql}
+CLEANUP=${CLEANUP:-$scripts/03_cleanup.sh}
 db(){ psql -X -w -v ON_ERROR_STOP=1 -At -F '|' -U team37 -d idp "$@"; }
 component(){
   echo "RUN $1"
@@ -28,9 +34,10 @@ cleanup_check(){
 }
 run(){
   [[ ${TEAM_CSV_NAME:-taxi_small.csv} =~ ^[[:alnum:]_-][[:alnum:]_.-]*\.csv$ ]] || fail 'invalid team CSV basename'
-  export PGCONNECT_TIMEOUT=12 PGOPTIONS="-c search_path=team37,pg_catalog -c statement_timeout=600000"
+  export PGHOST="${PGHOST:-team-05-nn}" PGCONNECT_TIMEOUT=12
+  export PGOPTIONS="-c search_path=team37,pg_catalog -c statement_timeout=600000"
   command -v psql >/dev/null || missing 'psql missing; source cloudberry-env.sh'
-  local identity rows bytes copy result ext internal stage segmented
+  local identity rows bytes ext internal stage
   identity=$(db -c 'select current_user,current_database()')
   [[ $identity == 'team37|idp' ]] || fail "unexpected session $identity"
   echo "PASS connection $identity"
@@ -67,25 +74,32 @@ PY
   if [[ $mode != loaded ]]; then
     cmp -s -- "$source_csv" "$file" || fail 'team CSV differs or unavailable'
     local uri
-    uri=$(db -c "select unnest(urilocation) from pg_catalog.pg_exttable where reloid='team37.team37_ext'::regclass and not writable")
-    [[ $uri == gpfdist://*:8081/team37/"${file##*/}" && $uri != *$'\n'* ]] || fail "unexpected external gpfdist URI: $uri"
+    uri=$(db -c "
+      SELECT options.option_value
+      FROM pg_catalog.pg_foreign_table AS ext
+      CROSS JOIN LATERAL pg_catalog.pg_options_to_table(ext.ftoptions) AS options
+      WHERE ext.ftrelid='team37.team37_ext'::regclass
+        AND options.option_name='location_uris'
+        AND 'is_writable=false'=ANY(ext.ftoptions)")
+    [[ $uri == "gpfdist://team-05-en:8081/team37/${file##*/}" ]] || fail "unexpected external gpfdist URI: $uri"
     echo "PASS gpfdist=$uri"
     ext=$(db -c "select count(*) from team37.team37_ext")
     [[ $ext == "$rows" ]] || fail "external=$ext expected=$rows"
     echo "PASS external=$ext; team CSV identical"
-  else echo 'NOT TESTED: pre-clean external/temporary CSV in loaded mode'; fi
+  fi
   if [[ $mode == full ]]; then component "$LOAD"; fi
   internal=$(db -c 'select count(*) from team37.team37_taxi')
   [[ $internal == "$rows" ]] || fail "internal=$internal expected=$rows"
   echo "PASS internal=$internal"
   if [[ $mode == full ]]; then
     component "$ANALYTICS"
-    db -c 'ANALYZE team37.team37_taxi' -c 'ANALYZE team37.team37_daily'
+  else
+    component "$scripts/analytics_queries.sql"
   fi
-  db -v pickup="${PICKUP:-tpep_pickup_datetime}" -v revenue="${REVENUE:-total_amount}" \
-     -v distance="${DISTANCE:-trip_distance}" -v zone="${PICKUP_ZONE:-pulocationid}" \
-     -v zone_key="${ZONE_KEY:-locationid}" -v day="${DAY:-trip_date}" -v trips="${TRIPS:-trip_count}" \
-     -v daily_rev="${DAILY_REVENUE:-revenue}" -v avg_dist="${AVG_DISTANCE:-avg_distance}" -f "$here/check.sql"
+  db -v pickup="${PICKUP:-pickup_day}" -v revenue="${REVENUE:-amount_cents}" \
+     -v distance="${DISTANCE:-trip_distance}" -v zone="${PICKUP_ZONE:-pickup_zone_id}" \
+     -v zone_key="${ZONE_KEY:-location_id}" -v day="${DAY:-trip_date}" -v trips="${TRIPS:-trip_count}" \
+     -v daily_rev="${DAILY_REVENUE:-revenue_cents}" -v avg_dist="${AVG_DISTANCE:-avg_distance}" -f "$here/check.sql"
   if [[ $mode == full ]]; then component "$CLEANUP"; cleanup_check; fi
   echo "PASS requested stages: $mode"
 }

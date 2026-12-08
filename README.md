@@ -14,6 +14,7 @@
 * **[HW2: YARN](./hw02-yarn/README.md)**
 * **[HW3: Apache Hive](./hw03-hive/README.md)**
 * **[HW4: Apache Spark](./hw04-spark/README.md)**
+* **[HW6: Apache Cloudberry и gpfdist](./hw06-cloudberry/README.md)**
 
 ## Порядок запуска (End-to-End)
 1. **Инфраструктура (HW1, HW2):** Развернуть HDFS и YARN.
