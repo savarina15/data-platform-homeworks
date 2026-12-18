@@ -25,9 +25,9 @@ class DashboardTest(unittest.TestCase):
         pos, meta = build(self.board, self.charts + [chart(4, "line")], 9)
         self.assertEqual(meta["refresh_frequency"], 60)
         filters = meta["native_filter_configuration"]
-        self.assertEqual(filters[0]["filterType"], "filter_time")
-        self.assertEqual([f["targets"][0] for f in filters[1:]], [
-            {"datasetId": 9, "column": {"name": name}} for name in ("zone", "vendor_id")
+        self.assertEqual([f["filterType"] for f in filters], ["filter_select"] * 3)
+        self.assertEqual([f["targets"][0] for f in filters], [
+            {"datasetId": 9, "column": {"name": name}} for name in ("pickup_day", "zone", "vendor_id")
         ])
         for f in filters:
             self.assertEqual(f["scope"], {"rootPath": ["ROOT_ID"], "excluded": []})
@@ -41,8 +41,22 @@ class DashboardTest(unittest.TestCase):
         self.assertIsNone(superset.dataset(client))
         client.api.assert_not_called()
         _, meta = build(self.board, [], None)
-        self.assertEqual([f["filterType"] for f in meta["native_filter_configuration"]],
-                         ["filter_time"])
+        self.assertEqual(meta["native_filter_configuration"], [])
+
+    def test_shared_connection_from_public_dataset(self):
+        client = Mock()
+        client.find.side_effect = [None, None, 1]
+        db = {"id": 1, "database_name": superset.SHARED_DB}
+        client.api.side_effect = [
+            {"result": {"schema": "public", "database": db}},
+            {"id": 13},
+            {"result": dict(table_name=superset.TABLE, schema="team37", database=db,
+                            columns=self.columns, main_dttm_col="pickup_day")},
+        ]
+        self.assertEqual(superset.dataset(client), 13)
+        client.api.assert_any_call("dataset/", "POST", json={
+            "database": 1, "schema": "team37", "table_name": superset.TABLE,
+        })
 
     def test_create_dataset(self):
         client = Mock()
