@@ -9,20 +9,20 @@ GRID = "GRID_ID"
 def filters(dataset_id):
     result = []
     for key, name, column in (
-        ("date", "Дата посадки", None),
+        ("date", "Дата посадки", "pickup_day"),
         ("zone", "Зона посадки", "zone"),
         ("vendor", "Поставщик", "vendor_id"),
     ):
-        if column and dataset_id is None:
+        if dataset_id is None:
             continue
-        target = {"datasetId": dataset_id, "column": {"name": column}} if column else {}
+        target = {"datasetId": dataset_id, "column": {"name": column}}
         result.append({
             "id": f"NATIVE_FILTER-team37-{key}",
             "type": "NATIVE_FILTER",
             "name": name,
-            "filterType": "filter_select" if column else "filter_time",
+            "filterType": "filter_select",
             "targets": [target],
-            "controlValues": {"multiSelect": True, "enableEmptyFilter": False} if column else {},
+            "controlValues": {"multiSelect": True, "enableEmptyFilter": False},
             "defaultDataMask": {"extraFormData": {}, "filterState": {}, "ownState": {}},
             "cascadeParentIds": [],
             "scope": {"rootPath": [ROOT], "excluded": []},

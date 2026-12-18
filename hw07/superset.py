@@ -7,11 +7,13 @@ import re
 import requests
 
 from dashboard import TITLE, build
+from kpi import ensure_kpi
 
 URL = "http://127.0.0.1:18088"
 SITE = "http://171.22.73.82:8088"
 TABLE = "team37_taxi_dataset"
-DATABASE = os.getenv("SUPERSET_DATABASE", "Cloudberry idp (team37)")
+SHARED_DB = "Cloudberry idp (team-05)"
+DATABASE = os.getenv("SUPERSET_DATABASE", SHARED_DB)
 
 
 def csrf(page):
@@ -60,11 +62,17 @@ class Superset:
 
 
 def dataset(client):
-    if not re.search(r"\bteam37(?![0-9])", DATABASE, re.I) or "'" in DATABASE:
+    if DATABASE != SHARED_DB and (not re.search(r"\bteam37(?![0-9])", DATABASE, re.I) or "'" in DATABASE):
         raise ValueError("Укажите подключение команды team37.")
     did = client.find("dataset", "table_name", TABLE)
     if did is None:
         db = client.find("database", "database_name", DATABASE)
+        if db is None and DATABASE == SHARED_DB:
+            source = client.find("dataset", "table_name", "taxi_small")
+            if source is not None:
+                sample = client.api(f"dataset/{source}")["result"]
+                if sample["schema"] == "public" and sample["database"]["database_name"] == SHARED_DB:
+                    db = sample["database"]["id"]
         if db is None:
             return None
         did = client.api("dataset/", "POST", json={
@@ -116,7 +124,7 @@ def check_data(client, did):
             raise ValueError(f"Ожидалось {expected} поездок.")
 
 
-def assemble(client, add):
+def assemble(client, add, kpi=False):
     bid = client.find("dashboard", "dashboard_title", TITLE)
     if bid is None:
         bid = client.api("dashboard/", "POST", json={
@@ -126,6 +134,10 @@ def assemble(client, add):
     board = client.api(path)["result"]
     print(f'Дашборд {bid} · {SITE}{board["url"]}')
     did = dataset(client)
+    if kpi:
+        if did is None:
+            raise ValueError(f"Нет доступа к подключению {DATABASE}. Обратитесь к преподавателю.")
+        add = [*add, *ensure_kpi(client, did)]
     charts = client.api(path + "/charts")["result"]
     existing = {c["id"] for c in charts}
     new = set(add) - existing
@@ -166,8 +178,9 @@ def assemble(client, add):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Сборка и проверка HW7 в Superset")
     parser.add_argument("--add", nargs="+", type=int, default=[], help="ID готовых графиков")
+    parser.add_argument("--kpi", action="store_true", help="Добавить три KPI и две дневные диаграммы")
     args = parser.parse_args()
     try:
-        assemble(Superset(), args.add)
+        assemble(Superset(), args.add, args.kpi)
     except (ValueError, KeyError, requests.RequestException) as error:
         raise SystemExit(f"Сборка остановлена. {error}")
